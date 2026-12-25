@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>livingroom.py — Christmas Eve Dot-Matrix Scene (Updated)</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: #120c08;
+      color: #e6dfd5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      overflow-x: hidden;
+    }
+
+    .app-frame {
+      width: 100%;
+      max-width: 920px;
+      background: #140e0a;
+      border: 1px solid #35251a;
+      border-radius: 14px;
+      overflow: hidden;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.85);
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Upper Dot-Matrix Canvas Stage */
+    .stage {
+      position: relative;
+      width: 100%;
+      background: #160e08;
+      overflow: hidden;
+    }
+
+    canvas#sceneCanvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 4 / 3;
+    }
+
+    /* Subtle CRT scanline texture */
+    .crt-lines {
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.16) 0px,
+        rgba(0, 0, 0, 0.16) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    .stage-vignette {
+      position: absolute;
+      inset: 0;
+      box-shadow: inset 0 0 60px rgba(10, 5, 2, 0.72);
+      pointer-events: none;
+    }
+
+    /* Top HUD Bar */
+    .top-hud {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 14px;
+      background: linear-gradient(180deg, rgba(16, 10, 6, 0.85) 0%, rgba(16, 10, 6, 0) 100%);
+      z-index: 10;
+      font-size: 12px;
+      letter-spacing: 0.03em;
+    }
+
+    .hud-readout {
+      color: #f3e5d0;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+      font-variant-numeric: tabular-nums;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .hud-readout .dot-sep {
+      color: #b08968;
+    }
+
+    .hud-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hud-btn {
+      background: rgba(24, 16, 11, 0.82);
+      color: #f0dec5;
+      border: 1px solid rgba(212, 163, 115, 0.38);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-family: inherit;
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      backdrop-filter: blur(4px);
+    }
+
+    .hud-btn:hover {
+      background: rgba(212, 163, 115, 0.22);
+      border-color: rgba(255, 214, 153, 0.75);
+      color: #ffffff;
+    }
+
+    .hud-btn.active {
+      background: rgba(245, 158, 11, 0.22);
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
+
+    /* Bottom Code Editor Window */
+    .editor-panel {
+      background: #0d1016;
+      border-top: 1px solid #2b2119;
+      display: flex;
+      flex-direction: column;
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .editor-tabs {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #141820;
+      border-bottom: 1px solid #232834;
+      padding: 0 12px;
+    }
+
+    .tab-group {
+      display: flex;
+      align-items: stretch;
+    }
+
+    .tab-btn {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: #7d8590;
+      font-family: inherit;
+      font-size: 12px;
+      padding: 9px 14px;
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: #c9d1d9;
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .tab-btn.active {
+      color: #f0f6fc;
+      background: #0d1016;
+      border-bottom-color: #f59e0b;
+    }
+
+    .fps-indicator {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: #4ade80;
+      font-variant-numeric: tabular-nums;
+      padding-right: 4px;
+    }
+
+    .fps-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #4ade80;
+      box-shadow: 0 0 8px #4ade80;
+    }
+
+    .code-area {
+      padding: 12px 16px;
+      overflow-x: auto;
+      background: #0d1016;
+      color: #c9d1d9;
+    }
+
+    .code-area pre {
+      margin: 0;
+      font-family: inherit;
+      white-space: pre;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    /* Syntax Highlighting */
+    .ln {
+      display: inline-block;
+      width: 30px;
+      color: #484f58;
+      user-select: none;
+    }
+    .kw { color: #ff7b72; }
+    .fn { color: #d2a8ff; }
+    .st { color: #a5d6ff; }
+    .nu { color: #79c0ff; }
+    .cm { color: #6e7681; font-style: italic; }
+
+    /* Bottom Status Bar */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 14px;
+      background: #090b10;
+      border-top: 1px solid #1e232e;
+      font-size: 11px;
+      color: #8b949e;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .status-left {
+      color: #e6edf3;
+    }
+
+    @media (max-width: 600px) {
+      body {
+        padding: 0;
+      }
+      .app-frame {
+        border-radius: 0;
+        border: none;
+      }
+      .top-hud {
+        font-size: 11px;
+        padding: 8px 10px;
+      }
+      .hud-btn {
+        font-size: 10px;
+        padding: 3px 7px;
+      }
+      .editor-panel {
+        font-size: 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-frame">
+    <!-- Upper Dot-Matrix Animation Stage -->
+    <div class="stage">
+      <div class="top-hud">
+        <div class="hud-readout" id="hudReadout">
+          <span id="hudBulbs">bulbs 66/88</span>
+          <span class="dot-sep">·</span>
+          <span id="hudFire">fire 0.9</span>
+          <span class="dot-sep">·</span>
+          <span id="hudSnow">snow 145</span>
+        </div>
+        <div class="hud-controls">
+          <button class="hud-btn active" id="btnBulbs" title="切換聖誕樹燈泡模式">燈泡: 閃爍</button>
+          <button class="hud-btn" id="btnFire" title="調整壁爐火力">火力: 0.9</button>
+          <button class="hud-btn active" id="btnSnow" title="開關窗外飄雪">飄雪: 開</button>
+          <button class="hud-btn" id="btnPause" title="暫停 / 繼續動畫">暫停</button>
+        </div>
+      </div>
+
+      <canvas id="sceneCanvas"></canvas>
+      <div class="crt-lines"></div>
+      <div class="stage-vignette"></div>
+    </div>
+
+    <!-- Bottom Code Editor Panel -->
+    <div class="editor-panel">
+      <div class="editor-tabs">
+        <div class="tab-group">
+          <button class="tab-btn" id="tabLiving" type="button">livingroom.py</button>
+          <button class="tab-btn active" id="tabMusic" type="button">music.py</button>
+        </div>
+        <div class="fps-indicator">
+          <span class="fps-dot" id="fpsDot"></span>
+          <span id="fpsText">running · 30 fps</span>
+        </div>
+      </div>
+
+      <!-- music.py (Default Active) -->
+      <div class="code-area" id="codeMusic">
+<pre><code><span class="ln">23</span>
+<span class="ln">24</span><span class="kw">def</span> <span class="fn">hz</span>(name):
+<span class="ln">25</span>    <span class="st">"""'F#5' -&gt; 739.99"""</span>
+<span class="ln">26</span>    semis = STEPS[name[<span class="nu">0</span>]] + name.count(<span class="st">"#"</span>) + <span class="nu">12</span> * (<span class="fn">int</span>(name[-<span class="nu">1</span>]) - <span class="nu">4</span>)
+<span class="ln">27</span>    <span class="kw">return</span> <span class="nu">440.0</span> * <span class="nu">2</span> ** (semis / <span class="nu">12</span>)
+<span class="ln">28</span>
+<span class="ln">29</span>
+<span class="ln">30</span><span class="kw">def</span> <span class="fn">when</span>(beat):
+<span class="ln">31</span>    <span class="st">"""beats from the first note -&gt; seconds. Steady, until the slow down."""</span>
+<span class="ln">32</span>    over = <span class="fn">max</span>(beat - SLOW_FROM, <span class="nu">0.0</span>)
+<span class="ln">33</span>    <span class="kw">return</span> T0 + BEAT * (beat + SLOW * over * over)
+<span class="ln">34</span>
+<span class="ln">35</span>
+<span class="ln">36</span><span class="kw">def</span> <span class="fn">dream</span>(subject=<span class="st">"bone"</span>):
+<span class="ln">37</span>    <span class="st">"""soft lullaby while the dog dreams of a glowing bone on the rug."""</span>
+<span class="ln">38</span>    <span class="kw">return</span> { <span class="st">"icon"</span>: subject, <span class="st">"zzz"</span>: [<span class="st">"z"</span>, <span class="st">"z"</span>, <span class="st">"Z"</span>], <span class="st">"bpm"</span>: <span class="nu">68</span> }</code></pre>
+      </div>
+
+      <!-- livingroom.py -->
+      <div class="code-area hidden" id="codeLiving">
+<pre><code><span class="ln">118</span><span class="kw">def</span> <span class="fn">render_fireplace</span>(t, power=<span class="nu">0.9</span>):
+<span class="ln">119</span>    <span class="st">"""warm dot-matrix flames flickering inside brick hearth."""</span>
+<span class="ln">120</span>    <span class="kw">for</span> x, y <span class="kw">in</span> HEARTH_CELLS:
+<span class="ln">121</span>        heat = power * noise(x * <span class="nu">0.3</span>, y * <span class="nu">0.4</span> - t * <span class="nu">3.2</span>)
+<span class="ln">122</span>        plot_dot(x, y, ramp_warm(heat))
+<span class="ln">123</span>
+<span class="ln">124</span>
+<span class="ln">125</span><span class="kw">def</span> <span class="fn">window_snow</span>(flakes, dt):
+<span class="ln">126</span>    <span class="st">"""drift 145 snowflakes behind wooden window panes."""</span>
+<span class="ln">127</span>    <span class="kw">for</span> f <span class="kw">in</span> flakes:
+<span class="ln">128</span>        f.y = (f.y + f.vy * dt) % pane_height
+<span class="ln">129</span>
+<span class="ln">130</span>
+<span class="ln">131</span><span class="kw">def</span> <span class="fn">cozy_companions</span>(t):
+<span class="ln">132</span>    <span class="st">"""girl + lap cat breathing, dog dreaming of a glowing bone."""</span>
+<span class="ln">133</span>    girl_armchair(breathe=math.sin(t * <span class="nu">1.6</span>), lap_cat=True)
+<span class="ln">134</span>    dog_rug(zzz=True, dream_bubble=<span class="st">"bone"</span>, bob=math.sin(t * <span class="nu">2.2</span>))</code></pre>
+      </div>
+
+      <!-- Bottom Music & Scene Status Bar -->
+      <div class="status-bar">
+        <div class="status-left" id="bottomStatus">♪ C6 · lights out · bulbs 66/88 · dream(bone)</div>
+        <div>christmas eve · girl, lap cat &amp; dreaming dog · terrydjo.arts style</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById("sceneCanvas");
+      const ctx = canvas.getContext("2d");
+
+      // Logical dot-matrix grid resolution (offscreen buffer rendered as crisp warm dots)
+      const GRID_W = 140;
+      const GRID_H = 105;
+      const offCanvas = document.createElement("canvas");
+      offCanvas.width = GRID_W;
+      offCanvas.height = GRID_H;
+      const offCtx = offCanvas.getContext("2d", { willReadFrequently: true });
+
+      // Output canvas size (high DPI crisp dots)
+      const CELL = 6;
+      canvas.width = GRID_W * CELL;
+      canvas.height = GRID_H * CELL;
+
+      // UI Elements
+      const hudBulbs = document.getElementById("hudBulbs");
+      const hudFire = document.getElementById("hudFire");
+      const hudSnow = document.getElementById("hudSnow");
+      const btnBulbs = document.getElementById("btnBulbs");
+      const btnFire = document.getElementById("btnFire");
+      const btnSnow = document.getElementById("btnSnow");
+      const btnPause = document.getElementById("btnPause");
+      const tabLiving = document.getElementById("tabLiving");
+      const tabMusic = document.getElementById("tabMusic");
+      const codeLiving = document.getElementById("codeLiving");
+      const codeMusic = document.getElementById("codeMusic");
+      const fpsText = document.getElementById("fpsText");
+      const fpsDot = document.getElementById("fpsDot");
+      const bottomStatus = document.getElementById("bottomStatus");
+
+      // Interactive State
+      const TOTAL_BULBS = 88;
+      // 0 = twinkle (default ~66/88), 1 = all on (88/88), 2 = off (0/88)
+      let bulbMode = 0;
+      const FIRE_LEVELS = [0.9, 1.3, 0.5, 0.0];
+      let fireIdx = 0;
+      let firePower = FIRE_LEVELS[0];
+      let snowEnabled = true;
+      let isPaused = false;
+      let simTime = 0;
+      let lastNow = performance.now();
+
+      const NOTES = ["C6", "A5", "G5", "F5", "E5", "G5", "A5", "C6"];
+
+      // Pre-generate 88 tree bulbs inside the triangular tree silhouette
+      const treeBulbs = [];
+      const bulbColors = ["#ff4d4d", "#ffd166", "#4cc9f0", "#72efdd", "#ff99c8", "#fff3b0"];
+      for (let i = 0; i < TOTAL_BULBS; i++) {
+        const rowT = Math.sqrt(Math.random()); // denser toward bottom
+        const y = 17 + rowT * 43;
+        const halfW = 1.5 + rowT * 14.5;
+        const x = 67 + (Math.random() * 2 - 1) * halfW * 0.88;
+        treeBulbs.push({
+          x,
+          y,
+          color: bulbColors[i % bulbColors.length],
+          phase: Math.random() * Math.PI * 2,
+          speed: 1.5 + Math.random() * 2.5,
+          alwaysLit: i < 44
+        });
+      }
+
+      // Pre-generate 145 snowflakes visible through the window
+      const TOTAL_SNOW = 145;
+      const snowflakes = Array.from({ length: TOTAL_SNOW }, () => ({
+        x: 92 + Math.random() * 34,
+        y: 12 + Math.random() * 29,
+        vy: 4 + Math.random() * 8,
+        vx: -1.5 + Math.random() * 3,
+        phase: Math.random() * Math.PI * 2
+      }));
+
+      // Helper to fill polygon on offscreen grid
+      function fillPoly(points, color) {
+        offCtx.fillStyle = color;
+        offCtx.beginPath();
+        offCtx.moveTo(points[0][0], points[0][1]);
+        for (let i = 1; i < points.length; i++) {
+          offCtx.lineTo(points[i][0], points[i][1]);
+        }
+        offCtx.closePath();
+        offCtx.fill();
+      }
+
+      // Draw the entire cozy Christmas Eve living room onto the offscreen pixel grid
+      function drawLivingRoom(t, dt) {
+        // 1. Warm dark ceiling & walls
+        offCtx.fillStyle = "#2b1b12";
+        offCtx.fillRect(0, 0, GRID_W, GRID_H);
+
+        // Warm interior back wall
+        offCtx.fillStyle = "#5c3b24";
+        offCtx.fillRect(36, 10, 96, 56);
+
+        // Ceiling wooden beams
+        fillPoly([[0, 0], [140, 0], [140, 14], [36, 10], [0, 22]], "#3b2314");
+        offCtx.fillStyle = "#24140a";
+        offCtx.fillRect(0, 9, 140, 3);
+
+        // Wooden plank floor with perspective warm tone
+        offCtx.fillStyle = "#6e4223";
+        offCtx.fillRect(0, 62, GRID_W, GRID_H - 62);
+        offCtx.fillStyle = "#4d2c15";
+        for (let y = 66; y < GRID_H; y += 5) {
+          offCtx.fillRect(0, y, GRID_W, 1);
+        }
+
+        // 2. Left Brick Wall & Fireplace Hearth
+        offCtx.fillStyle = "#6b432a";
+        offCtx.fillRect(0, 10, 42, 62);
+
+        // Brick mortar pattern
+        offCtx.fillStyle = "#422717";
+        for (let row = 0; row < 16; row++) {
+          const by = 10 + row * 4;
+          offCtx.fillRect(0, by, 42, 0.8);
+          const offset = (row % 2) * 4;
+          for (let bx = offset; bx < 42; bx += 8) {
+            offCtx.fillRect(bx, by, 0.8, 4);
+          }
+        }
+
+        // Fireplace dark firebox opening
+        offCtx.fillStyle = "#1a0c06";
+        offCtx.fillRect(8, 42, 26, 26);
+
+        // Glowing warm fire inside hearth
+        if (firePower > 0.05) {
+          const glowR = 14 + firePower * 16 + Math.sin(t * 7) * 2;
+          const fireGrad = offCtx.createRadialGradient(21, 61, 2, 21, 59, glowR);
+          fireGrad.addColorStop(0, "rgba(255, 220, 110, 0.92)");
+          fireGrad.addColorStop(0.45, "rgba(255, 115, 30, 0.55)");
+          fireGrad.addColorStop(1, "rgba(255, 90, 20, 0)");
+          offCtx.fillStyle = fireGrad;
+          offCtx.fillRect(0, 34, 48, 42);
+
+          // Animated flame tongues
+          const flameCount = 5;
+          for (let i = 0; i < flameCount; i++) {
+            const fx = 12 + i * 4.5 + Math.sin(t * 9 + i * 1.7) * 1.2;
+            const fh = (8 + (i === 2 ? 7 : i === 1 || i === 3 ? 4 : 2)) * firePower + Math.sin(t * 13 + i) * 2.5;
+            offCtx.fillStyle = i % 2 === 0 ? "#ff6b1a" : "#ffaa2b";
+            offCtx.beginPath();
+            offCtx.moveTo(fx - 3.5, 65);
+            offCtx.lineTo(fx, 65 - Math.max(2, fh));
+            offCtx.lineTo(fx + 3.5, 65);
+            offCtx.closePath();
+            offCtx.fill();
+
+            offCtx.fillStyle = "#fff199";
+            offCtx.beginPath();
+            offCtx.moveTo(fx - 1.6, 65);
+            offCtx.lineTo(fx, 65 - Math.max(1.5, fh * 0.52));
+            offCtx.lineTo(fx + 1.6, 65);
+            offCtx.closePath();
+            offCtx.fill();
+          }
+        }
+
+        // Firewood logs
+        offCtx.fillStyle = "#3d2214";
+        offCtx.fillRect(11, 63, 20, 4);
+
+        // Fireplace mantel shelf
+        offCtx.fillStyle = "#8a5632";
+        offCtx.fillRect(2, 36, 42, 4);
+        offCtx.fillStyle = "#523018";
+        offCtx.fillRect(2, 40, 42, 2);
+
+        // Hanging green garland & red stockings on mantel
+        offCtx.fillStyle = "#226b36";
+        offCtx.fillRect(4, 38, 38, 3);
+        const stockingXs = [7, 17, 29];
+        stockingXs.forEach((sx) => {
+          offCtx.fillStyle = "#f4f1ea";
+          offCtx.fillRect(sx, 39, 5, 2.2);
+          offCtx.fillStyle = "#c92a2a";
+          offCtx.fillRect(sx, 41, 5, 7);
+          offCtx.fillRect(sx, 46, 7.5, 3.2);
+        });
+
+        // Christmas Wreath above fireplace
+        offCtx.strokeStyle = "#26733b";
+        offCtx.lineWidth = 4;
+        offCtx.beginPath();
+        offCtx.arc(22, 24, 7.2, 0, Math.PI * 2);
+        offCtx.stroke();
+        // Red bow & berries on wreath
+        offCtx.fillStyle = "#e03131";
+        offCtx.fillRect(20, 30, 4, 3);
+        offCtx.fillRect(15, 22, 2, 2);
+        offCtx.fillRect(28, 22, 2, 2);
+        offCtx.fillRect(22, 16, 2, 2);
+
+        // 3. Large Night Window with Falling Snow (Right-Center)
+        // Outer blue winter night sky
+        offCtx.fillStyle = "#17254a";
+        offCtx.fillRect(92, 12, 34, 29);
+
+        // Distant snowy hills & silhouette pines outside window
+        fillPoly([[92, 34], [104, 28], [116, 33], [126, 29], [126, 41], [92, 41]], "#cad6e8");
+        fillPoly([[96, 35], [100, 22], [104, 35]], "#1f3a3a");
+        fillPoly([[116, 36], [121, 20], [125, 36]], "#1a3030");
+
+        // Falling snowflakes outside window
+        if (snowEnabled) {
+          offCtx.fillStyle = "#f0f7ff";
+          for (let i = 0; i < snowflakes.length; i++) {
+            const f = snowflakes[i];
+            if (!isPaused) {
+              f.y += f.vy * dt;
+              f.x += (f.vx + Math.sin(t * 2 + f.phase) * 1.2) * dt;
+              if (f.y > 40) { f.y = 12; f.x = 92 + Math.random() * 34; }
+              if (f.x < 92) f.x = 126;
+              if (f.x > 126) f.x = 92;
+            }
+            offCtx.fillRect(Math.floor(f.x), Math.floor(f.y), 1, 1);
+          }
+        }
+
+        // Window wooden mullions / panes
+        offCtx.fillStyle = "#d9c2a3";
+        offCtx.fillRect(91, 11, 36, 2);
+        offCtx.fillRect(91, 40, 36, 2);
+        offCtx.fillRect(91, 11, 2, 31);
+        offCtx.fillRect(125, 11, 2, 31);
+        offCtx.fillRect(108, 12, 1.8, 29);
+        offCtx.fillRect(92, 26, 34, 1.8);
+
+        // Red Curtains framing the window
+        offCtx.fillStyle = "#b82323";
+        offCtx.fillRect(86, 10, 6, 38);
+        offCtx.fillRect(126, 10, 6, 38);
+        offCtx.fillStyle = "#7a1414";
+        offCtx.fillRect(88, 10, 1.5, 38);
+        offCtx.fillRect(129, 10, 1.5, 38);
+
+        // 4. Right Bookshelf
+        offCtx.fillStyle = "#4f2d18";
+        offCtx.fillRect(130, 14, 10, 52);
+        const bookColors = ["#e03131", "#f08c00", "#2f9e44", "#1971c2", "#d9480f", "#fcc419"];
+        for (let shelf = 0; shelf < 4; shelf++) {
+          const sy = 20 + shelf * 11;
+          offCtx.fillStyle = "#2b160a";
+          offCtx.fillRect(131, sy, 9, 2);
+          for (let bx = 131; bx < 139; bx += 2.2) {
+            offCtx.fillStyle = bookColors[(shelf + Math.floor(bx)) % bookColors.length];
+            offCtx.fillRect(bx, sy - 7, 1.8, 7);
+          }
+        }
+
+        // 5. Center Glowing Christmas Tree & Gifts
+        // Tree trunk
+        offCtx.fillStyle = "#4a2a14";
+        offCtx.fillRect(64, 59, 6, 7);
+
+        // Layered pine boughs
+        fillPoly([[67, 14], [52, 34], [82, 34]], "#195e33");
+        fillPoly([[67, 24], [48, 46], [86, 46]], "#1b6b3a");
+        fillPoly([[67, 34], [45, 60], [89, 60]], "#14522c");
+
+        // Star topper
+        const starGlow = 0.78 + 0.22 * Math.sin(t * 4);
+        offCtx.fillStyle = `rgba(255, 240, 120, ${starGlow.toFixed(2)})`;
+        offCtx.beginPath();
+        offCtx.arc(67, 13.5, 2.8, 0, Math.PI * 2);
+        offCtx.fill();
+
+        // 88 Tree Bulbs
+        let litCount = 0;
+        for (let i = 0; i < treeBulbs.length; i++) {
+          const b = treeBulbs[i];
+          let isLit = false;
+          if (bulbMode === 1) {
+            isLit = true;
+          } else if (bulbMode === 0) {
+            isLit = b.alwaysLit || Math.sin(t * b.speed + b.phase) > -0.25;
+          }
+          if (isLit) {
+            litCount++;
+            offCtx.fillStyle = b.color;
+            offCtx.fillRect(Math.floor(b.x), Math.floor(b.y), 1.6, 1.6);
+          }
+        }
+
+        // Presents under the tree
+        offCtx.fillStyle = "#d93838"; offCtx.fillRect(51, 56, 8, 9);
+        offCtx.fillStyle = "#ffd166"; offCtx.fillRect(54, 56, 1.8, 9);
+        offCtx.fillStyle = "#3a86ff"; offCtx.fillRect(60, 58, 9, 7);
+        offCtx.fillStyle = "#ffffff"; offCtx.fillRect(63.5, 58, 1.8, 7);
+        offCtx.fillStyle = "#f4a261"; offCtx.fillRect(70, 57, 8, 8);
+        offCtx.fillStyle = "#e63946"; offCtx.fillRect(73, 57, 1.8, 8);
+
+        // 6. Patterned Red & Green Festive Rug
+        fillPoly([[14, 70], [116, 70], [126, 98], [4, 98]], "#9e2424");
+        fillPoly([[24, 74], [106, 74], [113, 94], [17, 94]], "#1d5c40");
+        fillPoly([[34, 77], [96, 77], [101, 91], [29, 91]], "#b83028");
+        // Golden rug border trim
+        offCtx.strokeStyle = "#e6b85c";
+        offCtx.lineWidth = 1.4;
+        offCtx.beginPath();
+        offCtx.moveTo(16, 71); offCtx.lineTo(114, 71);
+        offCtx.lineTo(123, 96); offCtx.lineTo(7, 96);
+        offCtx.closePath();
+        offCtx.stroke();
+
+        // 7. Cozy Dark-Green Armchair with Girl + Sleeping Cat on Her Lap
+        // Chair back
+        offCtx.fillStyle = "#164e3d";
+        offCtx.fillRect(83, 41, 29, 25);
+        // Chair seat cushion
+        offCtx.fillStyle = "#1e634e";
+        offCtx.fillRect(80, 56, 34, 15);
+        // Armrests
+        offCtx.fillStyle = "#113d30";
+        offCtx.fillRect(78, 50, 6, 21);
+        offCtx.fillRect(110, 50, 6, 21);
+
+        // Girl sitting peacefully in the armchair (gentle breathing)
+        const girlBreathe = Math.sin(t * 1.6) * 0.45;
+        // Long warm chestnut hair
+        offCtx.fillStyle = "#4a2511";
+        offCtx.beginPath();
+        offCtx.ellipse(97.5, 44.5, 6.4, 7.6, 0, 0, Math.PI * 2);
+        offCtx.fill();
+        // Face
+        offCtx.fillStyle = "#f2c9a8";
+        offCtx.beginPath();
+        offCtx.arc(97.5, 42.6, 4.4, 0, Math.PI * 2);
+        offCtx.fill();
+        // Soft bangs
+        offCtx.fillStyle = "#5c2e16";
+        offCtx.beginPath();
+        offCtx.arc(97.5, 40.6, 4.5, Math.PI * 1.05, Math.PI * 1.95);
+        offCtx.fill();
+        // Peaceful closed smiling eyes & rosy cheeks
+        offCtx.fillStyle = "#3b2314";
+        offCtx.fillRect(95.2, 43.0, 1.5, 0.7);
+        offCtx.fillRect(98.2, 43.0, 1.5, 0.7);
+        offCtx.fillStyle = "rgba(235, 115, 115, 0.58)";
+        offCtx.fillRect(94.2, 44.0, 1.3, 0.9);
+        offCtx.fillRect(99.4, 44.0, 1.3, 0.9);
+
+        // Cozy cream & festive red knit sweater torso
+        offCtx.fillStyle = "#f3e5d0";
+        offCtx.beginPath();
+        offCtx.ellipse(97.5, 53.0 + girlBreathe * 0.4, 7.6, 6.4 + girlBreathe * 0.3, 0, 0, Math.PI * 2);
+        offCtx.fill();
+        offCtx.fillStyle = "#c92a2a";
+        offCtx.fillRect(90.8, 51.4 + girlBreathe * 0.4, 13.4, 2.2);
+        // Sweater sleeves gently hugging the sleeping cat
+        offCtx.fillStyle = "#ead8bc";
+        offCtx.fillRect(89.5, 50.5 + girlBreathe * 0.4, 3.2, 6.5);
+        offCtx.fillRect(102.0, 50.5 + girlBreathe * 0.4, 3.2, 6.5);
+
+        // Warm draped plaid blanket over her legs
+        fillPoly([[90, 57], [108, 57], [112, 72], [96, 72], [88, 65]], "#d4a373");
+        offCtx.strokeStyle = "#8d493a";
+        offCtx.lineWidth = 1.1;
+        offCtx.beginPath();
+        offCtx.moveTo(94, 58); offCtx.lineTo(102, 72);
+        offCtx.moveTo(100, 57); offCtx.lineTo(108, 72);
+        offCtx.moveTo(90, 63); offCtx.lineTo(109, 64);
+        offCtx.stroke();
+
+        // Small sleeping ginger cat curled up on the girl's lap/chest
+        const lapCatBreathe = Math.sin(t * 2.4 + 0.5) * 0.38;
+        offCtx.fillStyle = "#e09f5a";
+        offCtx.beginPath();
+        offCtx.ellipse(97.5, 55.6 + girlBreathe * 0.4, 4.9 + lapCatBreathe * 0.35, 2.9 + lapCatBreathe * 0.35, 0, 0, Math.PI * 2);
+        offCtx.fill();
+        // Cute tabby stripes
+        offCtx.fillStyle = "#a36324";
+        offCtx.fillRect(97.0, 53.6 + girlBreathe * 0.4, 1.1, 3.8);
+        offCtx.fillRect(99.2, 53.8 + girlBreathe * 0.4, 1.1, 3.6);
+        // Cat head & tiny ears
+        offCtx.fillStyle = "#e09f5a";
+        offCtx.beginPath();
+        offCtx.arc(93.6, 55.4 + girlBreathe * 0.4, 2.3, 0, Math.PI * 2);
+        offCtx.fill();
+        offCtx.fillRect(91.9, 52.8 + girlBreathe * 0.4, 1.1, 1.4);
+        offCtx.fillRect(94.2, 52.8 + girlBreathe * 0.4, 1.1, 1.4);
+        // Tail gently flicking occasionally
+        const tailFlick = Math.sin(t * 3.0) > 0.62 ? -1.8 : 0;
+        offCtx.strokeStyle = "#d48d44";
+        offCtx.lineWidth = 1.3;
+        offCtx.beginPath();
+        offCtx.moveTo(102.0, 56.2 + girlBreathe * 0.4);
+        offCtx.lineTo(104.5, 55.6 + tailFlick + girlBreathe * 0.4);
+        offCtx.stroke();
+
+        // 8. Cute Curled-Up Sleeping Dog on the Rug, Dreaming of a Glowing White Bone
+        const dogBreathe = Math.sin(t * 1.9 + 1.0) * 0.55;
+        const dogX = 56, dogY = 84.5;
+        // Soft shadow under dog
+        offCtx.fillStyle = "rgba(0, 0, 0, 0.28)";
+        offCtx.beginPath();
+        offCtx.ellipse(dogX, dogY + 5.2, 13.5, 3.2, 0, 0, Math.PI * 2);
+        offCtx.fill();
+
+        // Warm golden-brown dog body lying on its side
+        offCtx.fillStyle = "#c08552";
+        offCtx.beginPath();
+        offCtx.ellipse(dogX + 1.5, dogY, 12.2 + dogBreathe * 0.45, 7.0 + dogBreathe * 0.5, -0.04, 0, Math.PI * 2);
+        offCtx.fill();
+        // Lighter fur back highlight
+        offCtx.fillStyle = "#deb185";
+        offCtx.beginPath();
+        offCtx.ellipse(dogX + 0.5, dogY - 1.6, 7.8, 3.6, 0, 0, Math.PI * 2);
+        offCtx.fill();
+        // Dog head resting on front paws
+        offCtx.fillStyle = "#c08552";
+        offCtx.beginPath();
+        offCtx.arc(dogX - 7.8, dogY + 1.4, 4.9, 0, Math.PI * 2);
+        offCtx.fill();
+        // Floppy dark brown ear
+        offCtx.fillStyle = "#6e4422";
+        offCtx.beginPath();
+        offCtx.ellipse(dogX - 5.2, dogY + 2.2, 2.2, 4.0, 0.32, 0, Math.PI * 2);
+        offCtx.fill();
+        // Paws, snout & nose
+        offCtx.fillStyle = "#edd5bc";
+        offCtx.fillRect(dogX - 13.5, dogY + 3.6, 4.8, 2.2);
+        offCtx.fillStyle = "#1f1612";
+        offCtx.fillRect(dogX - 12.4, dogY + 1.2, 1.6, 1.3);
+        // Peaceful closed eye
+        offCtx.fillRect(dogX - 9.0, dogY + 0.6, 1.8, 0.8);
+        // Curled wagging tail
+        offCtx.fillStyle = "#8c5a2b";
+        offCtx.fillRect(dogX + 12.5, dogY - 1.2, 3.2, 1.8);
+
+        // Floating "z" / "Z" sleep letters drifting up from the dog
+        for (let i = 0; i < 3; i++) {
+          const zProg = (t * 0.55 + i * 0.33) % 1;
+          const zx = dogX - 11.5 + i * 2.8 + Math.sin(t * 2 + i) * 1.1;
+          const zy = dogY - 6.5 - zProg * 9.5;
+          const zAlpha = Math.sin(zProg * Math.PI);
+          offCtx.fillStyle = `rgba(255, 248, 225, ${zAlpha.toFixed(2)})`;
+          offCtx.font = i === 2 ? "bold 5.5px monospace" : "bold 4.2px monospace";
+          offCtx.fillText(i === 2 ? "Z" : "z", zx, zy);
+        }
+
+        // Dot-Matrix Thought Bubble with a Glowing White Bone
+        const bubbleBob = Math.sin(t * 2.2) * 1.5;
+        const bubblePulse = 0.82 + 0.18 * Math.sin(t * 2.8);
+        const bx = dogX - 16.5;
+        const by = dogY - 19.5 + bubbleBob;
+
+        offCtx.save();
+        offCtx.globalAlpha = bubblePulse;
+        // Trailing small thought dots
+        offCtx.fillStyle = "#f0f7ff";
+        offCtx.beginPath();
+        offCtx.arc(dogX - 11.5, dogY - 7.5 + bubbleBob * 0.3, 1.4, 0, Math.PI * 2);
+        offCtx.arc(dogX - 14.0, dogY - 11.5 + bubbleBob * 0.6, 2.2, 0, Math.PI * 2);
+        offCtx.fill();
+
+        // Main cloud-like white dream bubble
+        offCtx.fillStyle = "#f8fbff";
+        offCtx.beginPath();
+        offCtx.ellipse(bx, by, 10.2, 6.2, 0, 0, Math.PI * 2);
+        offCtx.fill();
+        // Soft deep-blue interior so the glowing white bone pops
+        offCtx.fillStyle = "#263d5e";
+        offCtx.beginPath();
+        offCtx.ellipse(bx, by, 8.4, 4.6, 0, 0, Math.PI * 2);
+        offCtx.fill();
+
+        // Glowing White Bone icon inside the dream bubble
+        offCtx.fillStyle = "#ffffff";
+        offCtx.fillRect(bx - 4.4, by - 1.3, 8.8, 2.6);
+        offCtx.beginPath();
+        offCtx.arc(bx - 4.4, by - 1.6, 1.7, 0, Math.PI * 2);
+        offCtx.arc(bx - 4.4, by + 1.6, 1.7, 0, Math.PI * 2);
+        offCtx.arc(bx + 4.4, by - 1.6, 1.7, 0, Math.PI * 2);
+        offCtx.arc(bx + 4.4, by + 1.6, 1.7, 0, Math.PI * 2);
+        offCtx.fill();
+        offCtx.restore();
+
+        // Update HUD text
+        hudBulbs.textContent = `bulbs ${litCount}/${TOTAL_BULBS}`;
+        hudFire.textContent = `fire ${firePower.toFixed(1)}`;
+        hudSnow.textContent = `snow ${snowEnabled ? TOTAL_SNOW : 0}`;
+        const note = NOTES[Math.floor(simTime * 1.2) % NOTES.length];
+        const lightState = bulbMode === 2 ? "lights out" : "lights on";
+        bottomStatus.textContent = `♪ ${note} · ${lightState} · bulbs ${litCount}/${TOTAL_BULBS} · dream(bone)`;
+      }
+
+      // Render the offscreen buffer as a warm glowing Dot-Matrix grid
+      function renderDotMatrix() {
+        const imgData = offCtx.getImageData(0, 0, GRID_W, GRID_H).data;
+
+        ctx.fillStyle = "#110a06";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        const radius = CELL * 0.43;
+        for (let y = 0; y < GRID_H; y++) {
+          const py = y * CELL + CELL * 0.5;
+          const rowOffset = y * GRID_W * 4;
+          for (let x = 0; x < GRID_W; x++) {
+            const idx = rowOffset + x * 4;
+            const r = imgData[idx];
+            const g = imgData[idx + 1];
+            const b = imgData[idx + 2];
+            const px = x * CELL + CELL * 0.5;
+
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+            ctx.beginPath();
+            ctx.arc(px, py, radius, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Main animation loop (~30fps style feel)
+      function loop(now) {
+        const rawDt = (now - lastNow) / 1000;
+        lastNow = now;
+        const dt = Math.min(rawDt, 0.05);
+
+        if (!isPaused) {
+          simTime += dt;
+          drawLivingRoom(simTime, dt);
+          renderDotMatrix();
+        }
+        requestAnimationFrame(loop);
+      }
+
+      // Controls Wiring
+      btnBulbs.addEventListener("click", () => {
+        bulbMode = (bulbMode + 1) % 3;
+        if (bulbMode === 0) {
+          btnBulbs.textContent = "燈泡: 閃爍";
+          btnBulbs.classList.add("active");
+        } else if (bulbMode === 1) {
+          btnBulbs.textContent = "燈泡: 全亮";
+          btnBulbs.classList.add("active");
+        } else {
+          btnBulbs.textContent = "燈泡: 關閉";
+          btnBulbs.classList.remove("active");
+        }
+        if (isPaused) { drawLivingRoom(simTime, 0); renderDotMatrix(); }
+      });
+
+      btnFire.addEventListener("click", () => {
+        fireIdx = (fireIdx + 1) % FIRE_LEVELS.length;
+        firePower = FIRE_LEVELS[fireIdx];
+        btnFire.textContent = `火力: ${firePower.toFixed(1)}`;
+        if (isPaused) { drawLivingRoom(simTime, 0); renderDotMatrix(); }
+      });
+
+      btnSnow.addEventListener("click", () => {
+        snowEnabled = !snowEnabled;
+        btnSnow.textContent = snowEnabled ? "飄雪: 開" : "飄雪: 關";
+        btnSnow.classList.toggle("active", snowEnabled);
+        if (isPaused) { drawLivingRoom(simTime, 0); renderDotMatrix(); }
+      });
+
+      btnPause.addEventListener("click", () => {
+        isPaused = !isPaused;
+        btnPause.textContent = isPaused ? "繼續" : "暫停";
+        btnPause.classList.toggle("active", isPaused);
+        fpsText.textContent = isPaused ? "paused · 0 fps" : "running · 30 fps";
+        fpsText.style.color = isPaused ? "#94a3b8" : "#4ade80";
+        fpsDot.style.background = isPaused ? "#94a3b8" : "#4ade80";
+        fpsDot.style.boxShadow = isPaused ? "none" : "0 0 8px #4ade80";
+      });
+
+      // Editor Tab Switching
+      tabLiving.addEventListener("click", () => {
+        tabLiving.classList.add("active");
+        tabMusic.classList.remove("active");
+        codeLiving.classList.remove("hidden");
+        codeMusic.classList.add("hidden");
+      });
+
+      tabMusic.addEventListener("click", () => {
+        tabMusic.classList.add("active");
+        tabLiving.classList.remove("active");
+        codeMusic.classList.remove("hidden");
+        codeLiving.classList.add("hidden");
+      });
+
+      window.onload = function () {
+        drawLivingRoom(0, 0);
+        renderDotMatrix();
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>

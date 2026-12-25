@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>聖誕互動網站 — 四版面整合</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #050811;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    .scene-frame {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: none;
+      background: #050811;
+    }
+
+    .scene-frame.active {
+      display: block;
+      animation: fadeIn 0.35s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    /* 共用切換按鈕樣式 */
+    .nav-btn {
+      position: fixed;
+      z-index: 9999;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 18px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 224, 150, 0.55);
+      background: rgba(12, 18, 34, 0.82);
+      color: #fff3d1;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 209, 102, 0.2);
+      transition: transform 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+      user-select: none;
+    }
+
+    .nav-btn:hover {
+      background: rgba(255, 209, 102, 0.22);
+      border-color: #ffd166;
+      color: #ffffff;
+    }
+
+    .nav-btn:active {
+      transform: scale(0.96);
+    }
+
+    .nav-btn.show {
+      display: inline-flex;
+    }
+
+    /* 第一版面：右下角 */
+    #btnToPage2 {
+      right: 24px;
+      bottom: 24px;
+    }
+
+    /* 第二版面：右下角 */
+    #btnToPage3 {
+      right: 24px;
+      bottom: 24px;
+    }
+
+    /* 第三版面：中左 */
+    #btnToPage4 {
+      left: 20px;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    #btnToPage4:active {
+      transform: translateY(-50%) scale(0.96);
+    }
+
+    /* 手機版微調 */
+    @media (max-width: 600px) {
+      .nav-btn {
+        padding: 10px 14px;
+        font-size: 12.5px;
+      }
+      #btnToPage2, #btnToPage3 {
+        right: 14px;
+        bottom: 14px;
+      }
+      #btnToPage4 {
+        left: 10px;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 四個獨立版面 -->
+  <iframe id="page1" class="scene-frame active" src="一版面.html" title="第一版面"></iframe>
+  <iframe id="page2" class="scene-frame" data-src="二版面.html" title="第二版面"></iframe>
+  <iframe id="page3" class="scene-frame" data-src="三-1版面.html" title="第三版面"></iframe>
+  <iframe id="page4" class="scene-frame" data-src="四版面.html" title="第四版面"></iframe>
+
+  <!-- 指定位置的切換按鈕 -->
+  <button id="btnToPage2" class="nav-btn show" type="button">
+    <span>前往第二版面</span>
+    <span>→</span>
+  </button>
+
+  <button id="btnToPage3" class="nav-btn" type="button">
+    <span>前往第三版面</span>
+    <span>→</span>
+  </button>
+
+  <button id="btnToPage4" class="nav-btn" type="button">
+    <span>前往第四版面</span>
+    <span>→</span>
+  </button>
+
+  <script>
+    (function () {
+      const frames = [
+        document.getElementById('page1'),
+        document.getElementById('page2'),
+        document.getElementById('page3'),
+        document.getElementById('page4')
+      ];
+
+      const buttons = {
+        btnToPage2: document.getElementById('btnToPage2'),
+        btnToPage3: document.getElementById('btnToPage3'),
+        btnToPage4: document.getElementById('btnToPage4')
+      };
+
+      function goToPage(pageNumber) {
+        const targetIndex = pageNumber - 1;
+
+        frames.forEach((frame, idx) => {
+          const isTarget = idx === targetIndex;
+          // 第一次切到該版面時才載入，避免 4 個動畫同時吃滿效能
+          if (isTarget && !frame.getAttribute('src') && frame.dataset.src) {
+            frame.setAttribute('src', frame.dataset.src);
+          }
+          frame.classList.toggle('active', isTarget);
+        });
+
+        // 切換對應按鈕顯示
+        buttons.btnToPage2.classList.toggle('show', pageNumber === 1);
+        buttons.btnToPage3.classList.toggle('show', pageNumber === 2);
+        buttons.btnToPage4.classList.toggle('show', pageNumber === 3);
+      }
+
+      buttons.btnToPage2.addEventListener('click', () => goToPage(2));
+      buttons.btnToPage3.addEventListener('click', () => goToPage(3));
+      buttons.btnToPage4.addEventListener('click', () => goToPage(4));
+    })();
+  </script>
+</body>
+</html>

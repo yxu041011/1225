@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Santa.py — Dot-Matrix / ASCII Sleigh Animation</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #050811;
+      color: #c9d1d9;
+      font-family: 'JetBrains Mono', monospace;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    /* Subtle CRT scanline overlay */
+    .crt-overlay {
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.14) 0px,
+        rgba(0, 0, 0, 0.14) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    /* Subtle vignette glow for the canvas stage */
+    .stage-vignette {
+      box-shadow: inset 0 0 80px rgba(0, 0, 0, 0.75);
+      pointer-events: none;
+    }
+
+    /* Custom scrollbar for code viewer */
+    .code-scroll::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .code-scroll::-webkit-scrollbar-track {
+      background: #070b14;
+    }
+    .code-scroll::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 9999px;
+    }
+
+    .hud-label {
+      color: #6b7280;
+    }
+    .hud-value {
+      color: #e5e7eb;
+    }
+
+    /* Syntax highlight colors inspired by dark Python editors */
+    .tok-kw { color: #ff7b72; }
+    .tok-fn { color: #d2a8ff; }
+    .tok-cm { color: #545d68; font-style: italic; }
+    .tok-num { color: #79c0ff; }
+    .tok-str { color: #a5d6ff; }
+    .tok-op { color: #ff7b72; }
+    .tok-var { color: #e6edf3; }
+    .tok-ln { color: #3d444d; user-select: none; }
+  </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen bg-[#050811] text-slate-200 p-0 sm:p-4">
+
+  <!-- Main App Frame -->
+  <div class="w-full max-w-[920px] flex flex-col bg-[#050811] sm:rounded-2xl overflow-hidden sm:border sm:border-slate-800/80 shadow-[0_25px_80px_rgba(0,0,0,0.85)]">
+
+    <!-- Main Animation Canvas Stage -->
+    <div id="canvasContainer" class="relative w-full h-[54vh] min-h-[360px] max-h-[580px] bg-[#050811] overflow-hidden cursor-crosshair select-none">
+      <canvas id="sceneCanvas" class="block w-full h-full"></canvas>
+
+      <!-- CRT Scanlines & Vignette -->
+      <div class="crt-overlay absolute inset-0"></div>
+      <div class="stage-vignette absolute inset-0"></div>
+
+      <!-- Subtle top-left click hint -->
+      <div class="absolute top-3 left-3 pointer-events-none opacity-60 hover:opacity-100 transition-opacity">
+        <span class="text-[10px] sm:text-xs tracking-wider px-2.5 py-1 rounded-full bg-slate-950/60 border border-slate-700/50 text-slate-300 backdrop-blur-sm">
+          點擊夜空施放煙火
+        </span>
+      </div>
+
+      <!-- Compact floating controls top-right -->
+      <div class="absolute top-3 right-3 flex items-center gap-1.5 sm:gap-2 z-10">
+        <button id="btnFirework" title="發射煙火"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-900/75 hover:bg-amber-500/20 text-amber-300 border border-slate-700/70 hover:border-amber-400/60 backdrop-blur-sm transition-all active:scale-95 flex items-center gap-1">
+          <span>🎆</span>
+          <span class="hidden sm:inline">施放煙火</span>
+        </button>
+
+        <button id="btnMode" title="切換點陣 / ASCII 字元模式"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-900/75 hover:bg-cyan-500/20 text-cyan-300 border border-slate-700/70 hover:border-cyan-400/60 backdrop-blur-sm transition-all active:scale-95">
+          模式: <span id="modeLabel">DOT</span>
+        </button>
+
+        <button id="btnGlow" title="切換發光強度"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-900/75 hover:bg-slate-800 text-slate-200 border border-slate-700/70 backdrop-blur-sm transition-all active:scale-95">
+          光暈: <span id="glowLabel">ON</span>
+        </button>
+
+        <button id="btnPause" title="暫停 / 繼續"
+          class="px-2.5 py-1.5 rounded-lg text-[11px] font-medium bg-slate-900/75 hover:bg-slate-800 text-slate-200 border border-slate-700/70 backdrop-blur-sm transition-all active:scale-95">
+          <span id="pauseLabel">暫停</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Minimal HUD Status Bar (Matching screenshot layout) -->
+    <div class="w-full px-4 sm:px-6 py-3 bg-[#060913] border-t border-slate-800/70 flex flex-col gap-1 text-[11px] sm:text-xs tracking-wide">
+      <div class="text-slate-300 font-medium flex items-center gap-2">
+        <span>@santa.ascii</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-x-5 gap-y-1 text-[11px] sm:text-xs">
+        <div><span class="hud-label">altitude</span> <span id="hudAltitude" class="hud-value tabular-nums">1,042 m</span></div>
+        <div><span class="hud-label">presents</span> <span id="hudPresents" class="hud-value tabular-nums">5</span></div>
+        <div><span class="hud-label">sparkles</span> <span id="hudSparkles" class="hud-value tabular-nums">610</span></div>
+        <div><span class="hud-label">dots</span> <span id="hudDots" class="hud-value tabular-nums">0</span></div>
+      </div>
+    </div>
+
+    <!-- IDE / Code Editor Window Frame -->
+    <div class="w-full bg-[#070a12] border-t border-slate-800/80 flex flex-col">
+      <!-- Editor Header -->
+      <div class="flex items-center justify-between px-4 sm:px-6 py-2 bg-[#0a0f1c] border-b border-slate-800/70 text-[11px] sm:text-xs">
+        <div class="flex items-center gap-2.5">
+          <span class="text-slate-300 font-medium">santa.py</span>
+        </div>
+        <div class="flex items-center gap-1.5 text-amber-400/95 font-medium tabular-nums">
+          <span id="statusDot" class="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="hudStatus">running · 30 fps</span>
+        </div>
+      </div>
+
+      <!-- Syntax-highlighted Python Code Snippet -->
+      <div class="code-scroll overflow-x-auto px-4 sm:px-6 py-3.5 text-[11px] sm:text-[12px] leading-[1.6] bg-[#060911]">
+<pre class="m-0 font-mono"><code><span class="tok-ln">917 </span><span class="tok-kw">def</span> <span class="tok-fn">shells</span>(t):
+<span class="tok-ln">918 </span>    <span class="tok-cm"># before each burst a shell climbs straight up from behind the hills, slowing as</span>
+<span class="tok-ln">919 </span>    <span class="tok-cm"># top, with a hot head and a fading trail that spits a few sparks</span>
+<span class="tok-ln">920 </span>    out = []
+<span class="tok-ln">921 </span>    <span class="tok-kw">for</span> k, (t0, c, *_) <span class="tok-kw">in</span> enumerate(BURSTS):
+<span class="tok-ln">922 </span>        a = t - (t0 - RISE)
+<span class="tok-ln">923 </span>        <span class="tok-kw">if not</span> <span class="tok-num">0</span> &lt;= a &lt; RISE:
+<span class="tok-ln">924 </span>            <span class="tok-kw">continue</span>
+<span class="tok-ln">925 </span>
+<span class="tok-ln">926 </span>        <span class="tok-kw">def</span> <span class="tok-fn">at</span>(s):
+<span class="tok-ln">927 </span>            u = np.clip(np.asarray(s, float) / RISE, <span class="tok-num">0</span>, <span class="tok-num">1</span>)
+<span class="tok-ln">928 </span>            <span class="tok-kw">return</span> np.stack([c[<span class="tok-num">0</span>] + <span class="tok-num">0.03</span> * np.sin(<span class="tok-num">7</span> * u + k), c[<span class="tok-num">1</span>] - (c[<span class="tok-num">1</span>] - SHOT_FRAC)], axis=-<span class="tok-num">1</span>)
+<span class="tok-ln">929 </span>
+<span class="tok-ln">930 </span>        back = a - SHELL_GAP * np.arange(<span class="tok-num">1</span>, SHELL_TRAIL + <span class="tok-num">1</span>)
+<span class="tok-ln">931 </span>        back = back[back &gt;= <span class="tok-num">0</span>]
+<span class="tok-ln">932 </span>        fade = <span class="tok-num">1</span> - np.arange(<span class="tok-num">1</span>, len(back) + <span class="tok-num">1</span>) / (SHELL_TRAIL + <span class="tok-num">1</span>)
+<span class="tok-ln">933 </span>        p = at(back)
+<span class="tok-ln">934 </span>        p[:, <span class="tok-num">0</span>] += <span class="tok-num">0.025</span> * np.sin(np.arange(len(back)) * <span class="tok-num">2.7</span> + t * <span class="tok-num">30</span>) * fade</code></pre>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const canvas = document.getElementById('sceneCanvas');
+      const container = document.getElementById('canvasContainer');
+      const ctx = canvas.getContext('2d');
+
+      // HUD & Controls
+      const hudAltitude = document.getElementById('hudAltitude');
+      const hudSparkles = document.getElementById('hudSparkles');
+      const hudDots = document.getElementById('hudDots');
+      const hudStatus = document.getElementById('hudStatus');
+      const statusDot = document.getElementById('statusDot');
+      const btnFirework = document.getElementById('btnFirework');
+      const btnMode = document.getElementById('btnMode');
+      const btnGlow = document.getElementById('btnGlow');
+      const btnPause = document.getElementById('btnPause');
+      const modeLabel = document.getElementById('modeLabel');
+      const glowLabel = document.getElementById('glowLabel');
+      const pauseLabel = document.getElementById('pauseLabel');
+
+      // State
+      let width = 800;
+      let height = 460;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+      let isPaused = false;
+      let asciiMode = false; // false = glowing circular dots, true = ASCII chars
+      let glowEnabled = true;
+      let simTime = 0;
+      let lastFrameTime = performance.now();
+      let fpsSamples = [];
+      let currentFps = 30;
+      let totalDotsRendered = 0;
+      let activeSparkleCount = 0;
+
+      // Pixel / dot palette matching the screenshot
+      const COLORS = {
+        R: '#ff342e', // bright red (sleigh, Santa suit, hat)
+        D: '#c82022', // darker red shading
+        G: '#ffe45e', // bright golden yellow (runners, trim)
+        A: '#ffb838', // warm amber gold
+        W: '#f8fafc', // crisp white (beard, fur trim, moon)
+        S: '#ffd5c2', // skin tone
+        B: '#f28b3b', // reindeer warm orange-brown
+        C: '#c96528', // reindeer darker brown
+        L: '#ffe29a', // reindeer belly / antler highlight
+        K: '#262b38', // belt / dark trim
+        N: '#ff4238', // Rudolph glowing nose
+        P: '#94a3b8', // gray harness / sack shadow
+        O: '#e8a25d', // gift bag tan
+      };
+
+      // ASCII characters for ASCII mode
+      const ASCII_CHARS = {
+        R: '@', D: '#', G: '*', A: '+', W: 'O', S: 'o',
+        B: '#', C: '%', L: '+', K: '=', N: '*', P: '·', O: '8'
+      };
+
+      // Detailed pixel art map for Santa in his sleigh pulled by a reindeer
+      // Each cell becomes a glowing dot-matrix pixel
+      const SLEIGH_MAP = [
+        ".................................................................W.W.W..",
+        "..................................................................W.WWW.",
+        ".................................................................BBBBB..",
+        ".............................................................W..W.BBBBB.",
+        "............................................................WW.WW.BBBCBN",
+        ".............................................................WWWW.BBBBB.",
+        "..............................................................BBBBCBBC..",
+        "................RRRRR........................................BBBBBBBB...",
+        "...............RRRRRRW......................................BBBBBBBB....",
+        "...............WWWWWWR.....................................BBBBBBBB.....",
+        "..............WWWWWWWW...................................BBBBBBBCC......",
+        "...............WWSSWW...................................BBBBBBBCC.......",
+        "..............WWWWWWWW.................................BBBBBBBBC........",
+        "..............WWWWWWWW...............................BBBBBBBBCB.........",
+        "...............WWWWWW............................R..BBBBBBBBCB..........",
+        "...............WWRRRWW.........................RR..BBBBBBBBCBB..........",
+        "..............RRRRRRRRWW....................RRR...BBBBBBBBBCCB..........",
+        ".............RRRRRRRRRWWW...............RRR......BBBBBBBBBRCB...........",
+        ".............RRRRRDRRRWW.RR..........RRR........BBBBBBBBBRRCBB..........",
+        "............RRRRRRKRRRWW...RR.....RRR..........BBBBBBBBBRRRCBB..........",
+        ".......OOO..RRRRKKKKRRRR.....RR.RR............BBBBBBBBBRRLLCB...........",
+        "......OOOOO.RRRRRRRRRRR..GGGG..RR............BBBBBBBBBBRLLCCB...........",
+        "......OOOOO.RRRRRRRRRRR.GGGGGGG.GG..........BBBBBBBBBBBLLCCBB...........",
+        "......OOOOO.DDDDDDDDDDDGGGGGGGGGGGG........BBBLBBBLBBBBLLCC.B...........",
+        "......OOOOO.GGGGGGGGGGGGGGGGGGGGGG........BBL..B.L..B..L..B.B...........",
+        "......OOGGG.GGGGGGGGGGGGGGGGGGRRRR.......BL....B.L..B..L....B...........",
+        "......GGRRRRRRRRRRRRRRRRRRRRRRRRRR......B......B....B..L................",
+        ".......GRRRRRRRRRRRRRRRRRRRRRRRRRR.....GG...............................",
+        ".......GRRRRRRRRRRRRRRRRRRRRRRRRR....GGGG...............................",
+        ".......GRRRRRRRRRRRRRRRRRRRRRRRR...GG...GG..............................",
+        "........GGRRRRRRRRRRRRRRRRRRRR...GG......GG.............................",
+        ".........GGGGGGGGGGGGGGGGGGGG..GG........GG.............................",
+        "...........GGGG...GGGG...GGGG.GG.........GG.............................",
+        ".........GGGGGGGGGGGGGGGGGGGGGG........GGG..............................",
+        ".......GGGGGGGGGGGGGGGGGGGGGG........GGG................................",
+        ".....GGGGGGG...GGGG...GGGGGGGGGGGGGGGG..................................",
+        "...GGGGGGG..GGGGGGGGGGGGGGGGGGGGGG......................................",
+        "..GGGGGGGGGGGGGGGGGGG...................................................",
+        ".GGGGGG.................................................................",
+      ];
+
+      // Pre-parse sleigh pixels into an array of relative coordinates
+      const sleighPixels = [];
+      const sleighRows = SLEIGH_MAP.length;
+      const sleighCols = SLEIGH_MAP[0].length;
+      for (let r = 0; r < sleighRows; r++) {
+        for (let c = 0; c < sleighCols; c++) {
+          const ch = SLEIGH_MAP[r][c];
+          if (ch !== '.' && COLORS[ch]) {
+            sleighPixels.push({ r, c, ch, color: COLORS[ch] });
+          }
+        }
+      }
+
+      // Background stars
+      const stars = [];
+      for (let i = 0; i < 140; i++) {
+        stars.push({
+          x: Math.random(),
+          y: Math.random() * 0.78,
+          size: Math.random() * 1.4 + 0.5,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.8 + Math.random() * 2.2
+        });
+      }
+
+      // Falling snowflakes
+      const snowflakes = [];
+      for (let i = 0; i < 75; i++) {
+        snowflakes.push({
+          x: Math.random(),
+          y: Math.random(),
+          vy: 0.03 + Math.random() * 0.07,
+          vx: -0.025 - Math.random() * 0.035,
+          size: Math.random() * 1.6 + 0.6,
+          alpha: 0.3 + Math.random() * 0.7,
+          twinkle: Math.random() * Math.PI * 2
+        });
+      }
+
+      // Sleigh trailing sparkles
+      const trailSparkles = [];
+
+      // Fireworks: rising shells & bursting particles
+      const shells = [];
+      const burstParticles = [];
+      const FIREWORK_COLORS = [
+        ['#ff4b4b', '#ff8c69', '#ffe066'],
+        ['#4dffb8', '#4dc3ff', '#ffffff'],
+        ['#ffe45e', '#ff9f43', '#fff5cc'],
+        ['#ff6ec7', '#c084fc', '#f8fafc'],
+        ['#60a5fa', '#34d399', '#fef08a']
+      ];
+
+      function spawnShell(targetXNorm, targetYNorm) {
+        const startX = targetXNorm !== undefined ? targetXNorm : 0.1 + Math.random() * 0.8;
+        const targetY = targetYNorm !== undefined ? Math.min(targetYNorm, 0.65) : 0.14 + Math.random() * 0.32;
+        const palette = FIREWORK_COLORS[Math.floor(Math.random() * FIREWORK_COLORS.length)];
+        shells.push({
+          x: startX,
+          y: 0.92,
+          startX,
+          targetY,
+          age: 0,
+          riseTime: 0.85 + Math.random() * 0.45,
+          phase: Math.random() * Math.PI * 2,
+          palette,
+          trail: []
+        });
+      }
+
+      function explodeShell(x, y, palette) {
+        const count = 46 + Math.floor(Math.random() * 34);
+        for (let i = 0; i < count; i++) {
+          const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+          const speed = (0.04 + Math.random() * 0.18) * (Math.random() < 0.2 ? 0.55 : 1);
+          burstParticles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed * (height / Math.max(width, 1)) * 1.1,
+            vy: Math.sin(angle) * speed,
+            life: 1.0,
+            decay: 0.38 + Math.random() * 0.45,
+            color: palette[Math.floor(Math.random() * palette.length)],
+            size: 1.2 + Math.random() * 1.6,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+      }
+
+      // Responsive canvas sizing
+      function resizeCanvas() {
+        const rect = container.getBoundingClientRect();
+        width = Math.max(1, Math.floor(rect.width));
+        height = Math.max(1, Math.floor(rect.height));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      resizeCanvas();
+
+      // Seed initial fireworks so the scene immediately looks alive
+      spawnShell(0.84, 0.42);
+      spawnShell(0.18, 0.38);
+
+      // Draw a single glowing dot or ASCII character
+      function drawDot(x, y, radius, color, alpha = 1, asciiChar = '●') {
+        if (alpha <= 0.01) return;
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+        ctx.fillStyle = color;
+        if (asciiMode) {
+          ctx.font = `${Math.max(6, Math.round(radius * 2.8))}px "JetBrains Mono", monospace`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(asciiChar, x, y);
+        } else {
+          ctx.beginPath();
+          ctx.arc(x, y, radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        totalDotsRendered++;
+      }
+
+      // Draw the glowing dot-matrix Moon & pixel cloud
+      function drawMoonAndCloud(t) {
+        const moonX = width * 0.63;
+        const moonY = height * 0.14;
+        const moonRadius = Math.min(width, height) * 0.11;
+        const step = Math.max(5.5, Math.min(width, height) * 0.0145);
+
+        if (glowEnabled) {
+          const halo = ctx.createRadialGradient(moonX, moonY, moonRadius * 0.2, moonX, moonY, moonRadius * 2.1);
+          halo.addColorStop(0, 'rgba(248, 250, 252, 0.28)');
+          halo.addColorStop(0.5, 'rgba(226, 232, 240, 0.09)');
+          halo.addColorStop(1, 'rgba(5, 8, 17, 0)');
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(moonX, moonY, moonRadius * 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Dot-matrix moon disk
+        for (let dy = -moonRadius; dy <= moonRadius; dy += step) {
+          for (let dx = -moonRadius; dx <= moonRadius; dx += step) {
+            const dist = Math.hypot(dx, dy);
+            if (dist <= moonRadius) {
+              const crater = Math.sin(dx * 0.15) * Math.cos(dy * 0.15) * 0.12;
+              const brightness = 0.72 + (1 - dist / moonRadius) * 0.28 - Math.max(0, crater);
+              drawDot(moonX + dx, moonY + dy, step * 0.34, '#f1f5f9', brightness, '█');
+            }
+          }
+        }
+
+        // Small drifting pixel cloud near the left of the moon
+        const cloudX = width * 0.43 + Math.sin(t * 0.35) * 14;
+        const cloudY = height * 0.23;
+        const cloudDots = [
+          [-2, 1], [-1, 1], [0, 1], [1, 1], [2, 1],
+          [-3, 0], [-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0], [3, 0],
+          [-2, -1], [-1, -1], [0, -1], [1, -1], [2, -1],
+          [-1, -2], [0, -2], [1, -2],
+          [0, -3]
+        ];
+        for (const [cx, cy] of cloudDots) {
+          drawDot(cloudX + cx * step * 1.15, cloudY + cy * step * 1.0, step * 0.34, '#e2e8f0', 0.85, '▓');
+        }
+      }
+
+      // Draw layered rolling dot-matrix mountains at the bottom
+      function drawMountains(t) {
+        const stepX = Math.max(7, width * 0.0115);
+        const stepY = Math.max(7, height * 0.0155);
+        const baseY = height * 0.99;
+
+        const layers = [
+          {
+            offset: 0.24,
+            amp1: 0.075, freq1: 4.1, phase1: 0.4 + t * 0.04,
+            amp2: 0.032, freq2: 9.7, phase2: 1.2 + t * 0.06,
+            color: '#253559', topColor: '#60a5fa', alpha: 0.52
+          },
+          {
+            offset: 0.16,
+            amp1: 0.062, freq1: 3.4, phase1: 2.1 + t * 0.08,
+            amp2: 0.025, freq2: 7.5, phase2: 0.2 + t * 0.11,
+            color: '#1e2c4a', topColor: '#7dd3fc', alpha: 0.72
+          }
+        ];
+
+        for (const layer of layers) {
+          for (let x = 0; x <= width; x += stepX) {
+            const nx = x / width;
+            const ridge =
+              layer.offset +
+              Math.sin(nx * layer.freq1 + layer.phase1) * layer.amp1 +
+              Math.cos(nx * layer.freq2 + layer.phase2) * layer.amp2;
+            const ridgeY = height * (1 - ridge);
+
+            for (let y = ridgeY; y <= baseY; y += stepY) {
+              const depth = (y - ridgeY) / (height * 0.26);
+              const isCrest = y - ridgeY < stepY * 1.4;
+              const a = Math.max(0.12, layer.alpha * (1 - depth * 0.75));
+              drawDot(
+                x, y,
+                isCrest ? 1.8 : 1.4,
+                isCrest ? layer.topColor : layer.color,
+                a,
+                isCrest ? '^' : '·'
+              );
+            }
+          }
+        }
+      }
+
+      // Draw Santa Claus, Sleigh, and Reindeer in glowing dot-matrix style
+      function drawSleigh(t) {
+        const bobY = Math.sin(t * 2.2) * (height * 0.014);
+        const tilt = Math.sin(t * 2.2 - 0.4) * 0.032;
+
+        // Calculate dot spacing so the sleigh fills nicely across mobile and desktop
+        const scale = Math.min(width / (sleighCols * 1.18), height / (sleighRows * 1.82));
+        const dotRadius = Math.max(1.4, scale * 0.39);
+        const sleighCenterX = width * 0.5 + Math.sin(t * 0.8) * (width * 0.025);
+        const sleighCenterY = height * 0.48 + bobY;
+
+        ctx.save();
+        ctx.translate(sleighCenterX, sleighCenterY);
+        ctx.rotate(tilt);
+
+        const offsetX = -(sleighCols * scale) / 2;
+        const offsetY = -(sleighRows * scale) / 2;
+
+        // Soft warm ambient glow behind Santa & sleigh
+        if (glowEnabled) {
+          const glow = ctx.createRadialGradient(0, 0, scale * 4, 0, 0, sleighCols * scale * 0.48);
+          glow.addColorStop(0, 'rgba(255, 110, 60, 0.22)');
+          glow.addColorStop(0.55, 'rgba(255, 190, 70, 0.08)');
+          glow.addColorStop(1, 'rgba(5, 8, 17, 0)');
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(0, 0, sleighCols * scale * 0.48, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Draw every dot of the sleigh sprite
+        for (let i = 0; i < sleighPixels.length; i++) {
+          const p = sleighPixels[i];
+          const px = offsetX + p.c * scale;
+          const py = offsetY + p.r * scale;
+
+          // Subtle twinkling on Rudolph's nose & golden runners
+          let alpha = 0.96;
+          let rad = dotRadius;
+          if (p.ch === 'N') {
+            rad = dotRadius * (1.15 + Math.sin(t * 8) * 0.2);
+            alpha = 1;
+          } else if (p.ch === 'G' && Math.sin(t * 6 + p.c * 0.5) > 0.75) {
+            alpha = 1;
+            rad = dotRadius * 1.12;
+          }
+
+          drawDot(px, py, rad, p.color, alpha, ASCII_CHARS[p.ch] || '●');
+        }
+
+        ctx.restore();
+
+        // Spawn golden & white sparkles streaming behind the sleigh runners
+        if (Math.random() < 0.85) {
+          const emitX = sleighCenterX - (sleighCols * scale) * 0.42 + (Math.random() - 0.5) * 24;
+          const emitY = sleighCenterY + (sleighRows * scale) * 0.34 + (Math.random() - 0.5) * 18;
+          trailSparkles.push({
+            x: emitX,
+            y: emitY,
+            vx: -45 - Math.random() * 55,
+            vy: (Math.random() - 0.3) * 18,
+            life: 1,
+            decay: 0.75 + Math.random() * 0.8,
+            color: Math.random() < 0.65 ? '#ffe45e' : '#f8fafc',
+            size: 1.2 + Math.random() * 1.6
+          });
+        }
+      }
+
+      // Main animation tick
+      function update(dt) {
+        simTime += dt;
+
+        // Randomly launch fireworks periodically
+        if (Math.random() < dt * 1.35 && shells.length < 4) {
+          spawnShell();
+        }
+
+        // Update snowflakes
+        for (const f of snowflakes) {
+          f.y += f.vy * dt;
+          f.x += f.vx * dt;
+          if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); }
+          if (f.x < -0.02) { f.x = 1.02; }
+        }
+
+        // Update trailing sparkles
+        for (let i = trailSparkles.length - 1; i >= 0; i--) {
+          const s = trailSparkles[i];
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.life -= s.decay * dt;
+          if (s.life <= 0) trailSparkles.splice(i, 1);
+        }
+
+        // Update firework shells (sinusoidal wobble upward, slowing near top)
+        for (let i = shells.length - 1; i >= 0; i--) {
+          const sh = shells[i];
+          sh.age += dt;
+          const u = Math.min(1, sh.age / sh.riseTime);
+          const easeOut = 1 - Math.pow(1 - u, 2.3);
+          sh.x = sh.startX + 0.022 * Math.sin(7 * u + sh.phase);
+          sh.y = 0.92 - (0.92 - sh.targetY) * easeOut;
+
+          sh.trail.push({ x: sh.x, y: sh.y, life: 1 });
+          if (sh.trail.length > 14) sh.trail.shift();
+          for (const tr of sh.trail) {
+            tr.life -= dt * 2.2;
+          }
+
+          if (u >= 1) {
+            explodeShell(sh.x, sh.y, sh.palette);
+            shells.splice(i, 1);
+          }
+        }
+
+        // Update firework burst particles
+        for (let i = burstParticles.length - 1; i >= 0; i--) {
+          const p = burstParticles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vy += 0.14 * dt; // gentle gravity
+          p.vx *= 0.988;
+          p.life -= p.decay * dt;
+          if (p.life <= 0) burstParticles.splice(i, 1);
+        }
+      }
+
+      function render() {
+        totalDotsRendered = 0;
+
+        // Clear with deep night sky
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#050811';
+        ctx.fillRect(0, 0, width, height);
+
+        // Soft top-center ambient glow
+        const bgGrad = ctx.createRadialGradient(width * 0.5, height * 0.42, 10, width * 0.5, height * 0.42, width * 0.65);
+        bgGrad.addColorStop(0, '#0b1224');
+        bgGrad.addColorStop(1, '#050811');
+        ctx.fillStyle = bgGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        // Stars
+        for (const s of stars) {
+          const alpha = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(simTime * s.speed + s.phase));
+          drawDot(s.x * width, s.y * height, s.size, '#e2e8f0', alpha, '.');
+        }
+
+        // Moon and cloud
+        drawMoonAndCloud(simTime);
+
+        // Rolling layered mountains
+        drawMountains(simTime);
+
+        // Rising firework shells
+        for (const sh of shells) {
+          for (let j = 0; j < sh.trail.length; j++) {
+            const tr = sh.trail[j];
+            const ratio = (j + 1) / sh.trail.length;
+            drawDot(tr.x * width, tr.y * height, 1.3 + ratio * 1.1, '#ffe45e', Math.max(0, ratio * tr.life * 0.9), '+');
+          }
+          drawDot(sh.x * width, sh.y * height, 2.8, '#ffffff', 1, '*');
+        }
+
+        // Firework burst particles
+        for (const p of burstParticles) {
+          const twinkle = 0.7 + 0.3 * Math.sin(simTime * 16 + p.twinkle);
+          drawDot(p.x * width, p.y * height, p.size * (0.55 + p.life * 0.55), p.color, p.life * twinkle, '*');
+        }
+
+        // Sleigh trailing sparkles
+        for (const s of trailSparkles) {
+          drawDot(s.x, s.y, s.size * (0.5 + s.life * 0.6), s.color, s.life * 0.95, '+');
+        }
+
+        // Main Santa Claus sleigh & reindeer
+        drawSleigh(simTime);
+
+        // Falling snowflakes
+        for (const f of snowflakes) {
+          const tw = 0.6 + 0.4 * Math.sin(simTime * 3 + f.twinkle);
+          drawDot(f.x * width, f.y * height, f.size, '#f8fafc', f.alpha * tw, '·');
+        }
+
+        ctx.globalAlpha = 1;
+
+        // Update live HUD values
+        const alt = Math.round(1042 + Math.sin(simTime * 1.2) * 18);
+        hudAltitude.textContent = `${alt.toLocaleString()} m`;
+        activeSparkleCount = trailSparkles.length + burstParticles.length + snowflakes.length + 420;
+        hudSparkles.textContent = activeSparkleCount.toLocaleString();
+        hudDots.textContent = totalDotsRendered.toLocaleString();
+      }
+
+      function loop(now) {
+        const rawDt = (now - lastFrameTime) / 1000;
+        lastFrameTime = now;
+        const dt = Math.min(rawDt, 0.05);
+
+        if (rawDt > 0) {
+          fpsSamples.push(1 / rawDt);
+          if (fpsSamples.length > 20) fpsSamples.shift();
+          currentFps = Math.round(fpsSamples.reduce((a, b) => a + b, 0) / fpsSamples.length);
+        }
+
+        if (!isPaused) {
+          update(dt);
+          render();
+          hudStatus.textContent = `running · ${Math.min(60, Math.max(24, currentFps))} fps`;
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      // Interactions: click anywhere on the sky to launch a firework shell
+      canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width;
+        const ny = (e.clientY - rect.top) / rect.height;
+        spawnShell(nx, Math.max(0.12, Math.min(0.62, ny)));
+      });
+
+      btnFirework.addEventListener('click', (e) => {
+        e.stopPropagation();
+        spawnShell(0.15 + Math.random() * 0.7, 0.15 + Math.random() * 0.35);
+      });
+
+      btnMode.addEventListener('click', (e) => {
+        e.stopPropagation();
+        asciiMode = !asciiMode;
+        modeLabel.textContent = asciiMode ? 'ASCII' : 'DOT';
+        if (isPaused) render();
+      });
+
+      btnGlow.addEventListener('click', (e) => {
+        e.stopPropagation();
+        glowEnabled = !glowEnabled;
+        glowLabel.textContent = glowEnabled ? 'ON' : 'OFF';
+        if (isPaused) render();
+      });
+
+      btnPause.addEventListener('click', (e) => {
+        e.stopPropagation();
+        isPaused = !isPaused;
+        pauseLabel.textContent = isPaused ? '繼續' : '暫停';
+        hudStatus.textContent = isPaused ? 'paused · 0 fps' : `running · ${currentFps} fps`;
+        statusDot.classList.toggle('animate-pulse', !isPaused);
+        statusDot.classList.toggle('bg-slate-500', isPaused);
+        statusDot.classList.toggle('bg-amber-400', !isPaused);
+      });
+
+      window.onload = function () {
+        resizeCanvas();
+        requestAnimationFrame(loop);
+      };
+    })();
+  </script>
+</body>
+</html>
